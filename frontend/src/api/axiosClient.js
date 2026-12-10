@@ -8,13 +8,36 @@ const axiosClient = axios.create({
   timeout: 10000
 });
 
+// Request interceptor: tự động đính kèm JWT Token từ localStorage
+axiosClient.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('cafe_auth_token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
 // Response interceptor
 axiosClient.interceptors.response.use(
   (response) => {
-    // Trả về trực tiếp data từ backend ({ success: true, data: ... })
     return response.data;
   },
   (error) => {
+    const status = error.response?.status;
+    const reqUrl = error.config?.url || '';
+
+    // Nếu token hết hạn hoặc không hợp lệ ở các API không phải /auth/login
+    if (status === 401 && !reqUrl.includes('/auth/login') && !reqUrl.includes('/auth/register')) {
+      localStorage.removeItem('cafe_auth_token');
+      localStorage.removeItem('cafe_auth_user');
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
+    }
+
     const message =
       error.response?.data?.message ||
       error.message ||
@@ -24,4 +47,3 @@ axiosClient.interceptors.response.use(
 );
 
 export default axiosClient;
-

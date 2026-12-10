@@ -6,6 +6,8 @@ import {
   updateCategoryRequest,
   deleteCategoryRequest,
 } from '../redux/slices/categorySlice.js';
+import { hasPermission } from '../utils/permissions.js';
+import { getGeneralStatusMeta } from '../utils/labels.js';
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../context/ToastContext';
@@ -19,8 +21,11 @@ const initialForm = {
 
 export default function CategoriesPage() {
   const dispatch = useDispatch();
+  const { user } = useSelector((state) => state.auth);
   const { categories, loading } = useSelector((state) => state.category);
   const { showToast } = useToast();
+
+  const canManage = hasPermission(user?.role, 'MANAGE_CATEGORIES');
 
   // Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -126,12 +131,18 @@ export default function CategoriesPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Quản lý Danh mục Món</h1>
-          <p className="page-subtitle">Phân loại các dòng sản phẩm của quán qua Redux Slice & Saga</p>
+          <p className="page-subtitle">
+            {canManage
+              ? 'Phân loại các dòng sản phẩm của quán (Thêm / Sửa / Xóa)'
+              : 'Xem danh sách các nhóm sản phẩm đang kinh doanh'}
+          </p>
         </div>
-        <button onClick={openCreateModal} className="btn btn-primary">
-          <Plus size={18} />
-          <span>Thêm danh mục</span>
-        </button>
+        {canManage && (
+          <button onClick={openCreateModal} className="btn btn-primary">
+            <Plus size={18} />
+            <span>Thêm danh mục</span>
+          </button>
+        )}
       </div>
 
       {loading && categories.length === 0 ? (
@@ -153,7 +164,7 @@ export default function CategoriesPage() {
                 <th>Tên Danh Mục</th>
                 <th>Mô tả</th>
                 <th>Trạng thái</th>
-                <th style={{ textAlign: 'center', width: 100 }}>Thao tác</th>
+                {canManage && <th style={{ textAlign: 'center', width: 100 }}>Thao tác</th>}
               </tr>
             </thead>
             <tbody>
@@ -167,28 +178,30 @@ export default function CategoriesPage() {
                     {cat.description || 'Chưa có mô tả'}
                   </td>
                   <td>
-                    <span className={`badge ${cat.status === 'ACTIVE' ? 'badge-success' : 'badge-danger'}`}>
-                      {cat.status}
+                    <span className={`badge ${getGeneralStatusMeta(cat.status).badge}`}>
+                      {getGeneralStatusMeta(cat.status).label}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                      <button
-                        onClick={() => openEditModal(cat)}
-                        className="btn-icon"
-                        title="Chỉnh sửa"
-                      >
-                        <Edit2 size={15} />
-                      </button>
-                      <button
-                        onClick={() => setDeleteId(cat.category_id)}
-                        className="btn-icon delete"
-                        title="Xóa danh mục"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
+                  {canManage && (
+                    <td style={{ textAlign: 'center' }}>
+                      <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                        <button
+                          onClick={() => openEditModal(cat)}
+                          className="btn-icon"
+                          title="Chỉnh sửa"
+                        >
+                          <Edit2 size={15} />
+                        </button>
+                        <button
+                          onClick={() => setDeleteId(cat.category_id)}
+                          className="btn-icon delete"
+                          title="Xóa danh mục"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -222,8 +235,8 @@ export default function CategoriesPage() {
               value={formData.status}
               onChange={(e) => setFormData({ ...formData, status: e.target.value })}
             >
-              <option value="ACTIVE">ACTIVE (Kích hoạt)</option>
-              <option value="INACTIVE">INACTIVE (Tạm ngưng)</option>
+              <option value="ACTIVE">Hoạt động</option>
+              <option value="INACTIVE">Tạm ngưng</option>
             </select>
           </div>
 

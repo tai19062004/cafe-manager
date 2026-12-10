@@ -38,6 +38,8 @@ INSERT INTO EMPLOYEE (employee_id, employee_name, phone, email, position, salary
 VALUES (2, 'Phạm Thu Trang', '0978123456', 'trang.pham@cafe.com', 'Thu ngân', 8000000, 'ACTIVE');
 INSERT INTO EMPLOYEE (employee_id, employee_name, phone, email, position, salary, status)
 VALUES (3, 'Đỗ Minh Tuấn', '0965432198', 'tuan.do@cafe.com', 'Pha chế', 9000000, 'ACTIVE');
+INSERT INTO EMPLOYEE (employee_id, employee_name, phone, email, position, salary, status)
+VALUES (4, 'Võ Ngọc Lan', '0933445566', 'lan.vo@cafe.com', 'Nhân viên phục vụ', 7500000, 'ACTIVE');
 
 -- 5. CAFE_TABLE
 INSERT INTO CAFE_TABLE (table_id, table_name, capacity, location, status)

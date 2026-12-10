@@ -6,22 +6,28 @@ import { fetchCustomersRequest } from '../redux/slices/customerSlice.js';
 import { fetchEmployeesRequest } from '../redux/slices/employeeSlice.js';
 import { fetchTablesRequest } from '../redux/slices/tableSlice.js';
 import { fetchProductsRequest } from '../redux/slices/productSlice.js';
+import { ROLES, ROLE_LABELS } from '../utils/permissions.js';
+import { formatPositionLabel, getTableStatusMeta } from '../utils/labels.js';
 import { useToast } from '../context/ToastContext';
 import { Plus, Trash2 } from 'lucide-react';
 
 export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
   const dispatch = useDispatch();
+  const { user } = useSelector((state) => state.auth);
   const { customers } = useSelector((state) => state.customer);
   const { employees } = useSelector((state) => state.employee);
   const { tables } = useSelector((state) => state.table);
   const { products } = useSelector((state) => state.product);
 
+  const isManager = user?.role === ROLES.MANAGER;
+
   const [customerId, setCustomerId] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [tableId, setTableId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [orderStatus, setOrderStatus] = useState('PENDING');
+  const [paymentStatus, setPaymentStatus] = useState('PAID');
 
-  // Items: [{ product_id, quantity, price, subtotal }]
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -30,39 +36,48 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
   useEffect(() => {
     if (isOpen) {
       dispatch(fetchCustomersRequest({ params: { status: 'ACTIVE' } }));
-      dispatch(fetchEmployeesRequest({ params: { status: 'ACTIVE' } }));
+      if (isManager) {
+        dispatch(fetchEmployeesRequest({ params: { status: 'ACTIVE' } }));
+      }
       dispatch(fetchTablesRequest());
       dispatch(fetchProductsRequest({ params: { status: 'ACTIVE' } }));
     }
-  }, [dispatch, isOpen]);
+  }, [dispatch, isOpen, isManager]);
 
-  // Set default selection when data arrives
   useEffect(() => {
     if (isOpen) {
-      if (employees.length > 0 && !employeeId) {
+      if (!isManager && user?.user_type === 'EMPLOYEE') {
+        setEmployeeId(user.id);
+      } else if (isManager && employees.length > 0 && !employeeId) {
         setEmployeeId(employees[0].employee_id);
       }
+
       if (tables.length > 0 && !tableId) {
-        const available = tables.find((t) => t.status === 'AVAILABLE');
+        const available = tables.find((t) => t.status === 'AVAILABLE') || tables.find((t) => t.status !== 'MAINTENANCE');
         if (available) setTableId(available.table_id);
-        else setTableId(tables[0].table_id);
       }
       if (products.length > 0 && items.length === 0) {
-        const first = products[0];
-        setItems([
-          {
-            product_id: first.product_id,
-            quantity: 1,
-            price: Number(first.price),
-            subtotal: Number(first.price)
-          }
-        ]);
+        const activeProducts = products.filter((p) => p.status === 'ACTIVE');
+        if (activeProducts.length > 0) {
+          const first = activeProducts[0];
+          setItems([
+            {
+              product_id: first.product_id,
+              quantity: 1,
+              price: Number(first.price),
+              subtotal: Number(first.price)
+            }
+          ]);
+        }
       }
     }
-  }, [isOpen, employees, tables, products]);
+  }, [isOpen, isManager, user, employees, tables, products]);
+
+  const activeProducts = products.filter((p) => p.status === 'ACTIVE');
+  const usableTables = tables.filter((t) => t.status !== 'MAINTENANCE');
 
   const handleProductChange = (index, prodId) => {
-    const selectedProd = products.find((p) => p.product_id === Number(prodId));
+    const selectedProd = activeProducts.find((p) => p.product_id === Number(prodId));
     if (!selectedProd) return;
 
     const newItems = [...items];
@@ -86,8 +101,8 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
   };
 
   const handleAddItem = () => {
-    if (products.length === 0) return;
-    const first = products[0];
+    if (activeProducts.length === 0) return;
+    const first = activeProducts[0];
     setItems([
       ...items,
       {
@@ -136,7 +151,9 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
         product_id: Number(it.product_id),
         quantity: Number(it.quantity)
       })),
-      payment_method: paymentMethod
+      payment_method: paymentMethod,
+      order_status: orderStatus,
+      payment_status: orderStatus === 'COMPLETED' ? 'PAID' : paymentStatus,
     };
 
     dispatch(
@@ -144,7 +161,7 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
         data: payload,
         onSuccess: (createdOrder) => {
           setLoading(false);
-          showToast(`Tạo đơn #${createdOrder.order_id} thành công qua Redux Saga & Oracle!`);
+          showToast(`Tạo đơn #${createdOrder.order_id} thành công!`);
           onClose();
           if (onOrderCreated) onOrderCreated();
         },
@@ -161,14 +178,14 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Tạo Đơn Hàng Mới (Redux Saga Transaction)" maxWidth={720}>
+    <Modal isOpen={isOpen} onClose={onClose} title="Tạo Đơn Hàng Mới (Oracle Transaction)" maxWidth={740}>
       <form onSubmit={handleSubmit}>
         {/* Thông tin phục vụ: Bàn, Khách hàng, Nhân viên */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
           gap: 14,
-          marginBottom: 20
+          marginBottom: 16
         }}>
           <div className="form-group" style={{ marginBottom: 0 }}>
             <label className="form-label">Chọn Bàn *</label>
@@ -178,28 +195,37 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
               onChange={(e) => setTableId(e.target.value)}
               required
             >
-              {tables.map((t) => (
+              {usableTables.map((t) => (
                 <option key={t.table_id} value={t.table_id}>
-                  {t.table_name} ({t.status === 'AVAILABLE' ? 'Trống' : t.status})
+                  {t.table_name} ({getTableStatusMeta(t.status).label})
                 </option>
               ))}
             </select>
           </div>
 
           <div className="form-group" style={{ marginBottom: 0 }}>
-            <label className="form-label">Nhân viên phục vụ *</label>
-            <select
-              className="form-select"
-              value={employeeId}
-              onChange={(e) => setEmployeeId(e.target.value)}
-              required
-            >
-              {employees.map((emp) => (
-                <option key={emp.employee_id} value={emp.employee_id}>
-                  {emp.employee_name} ({emp.position})
-                </option>
-              ))}
-            </select>
+            <label className="form-label">Nhân viên tiếp nhận *</label>
+            {isManager ? (
+              <select
+                className="form-select"
+                value={employeeId}
+                onChange={(e) => setEmployeeId(e.target.value)}
+                required
+              >
+                {employees.map((emp) => (
+                  <option key={emp.employee_id} value={emp.employee_id}>
+                    {emp.employee_name} ({formatPositionLabel(emp.position)})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                className="form-input"
+                value={`${user?.name || ''} (${ROLE_LABELS[user?.role] || formatPositionLabel(user?.position)})`}
+                disabled
+              />
+            )}
           </div>
 
           <div className="form-group" style={{ marginBottom: 0 }}>
@@ -215,6 +241,41 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
                   {c.customer_name} ({c.phone || 'Không SĐT'})
                 </option>
               ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Trạng thái xử lý đơn */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: 14,
+          marginBottom: 18
+        }}>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">Quy trình đơn hàng</label>
+            <select
+              className="form-select"
+              value={orderStatus}
+              onChange={(e) => setOrderStatus(e.target.value)}
+            >
+              <option value="PENDING">Gửi quầy pha chế (Chờ pha chế)</option>
+              {(user?.role === ROLES.MANAGER || user?.role === ROLES.CASHIER) && (
+                <option value="COMPLETED">Mua mang đi / Hoàn tất ngay</option>
+              )}
+            </select>
+          </div>
+
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">Trạng thái thu tiền</label>
+            <select
+              className="form-select"
+              value={orderStatus === 'COMPLETED' ? 'PAID' : paymentStatus}
+              onChange={(e) => setPaymentStatus(e.target.value)}
+              disabled={orderStatus === 'COMPLETED'}
+            >
+              <option value="PAID">Đã thu tiền trước</option>
+              <option value="PENDING">Thanh toán sau khi uống xong</option>
             </select>
           </div>
         </div>
@@ -250,14 +311,13 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
                   border: '1px solid var(--border)'
                 }}
               >
-                {/* Dropdown món */}
                 <div>
                   <select
                     className="form-select"
                     value={item.product_id}
                     onChange={(e) => handleProductChange(idx, e.target.value)}
                   >
-                    {products.map((p) => (
+                    {activeProducts.map((p) => (
                       <option key={p.product_id} value={p.product_id}>
                         {p.product_name} - {formatCurrency(p.price)}
                       </option>
@@ -265,7 +325,6 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
                   </select>
                 </div>
 
-                {/* Số lượng */}
                 <div>
                   <input
                     type="number"
@@ -276,17 +335,14 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
                   />
                 </div>
 
-                {/* Đơn giá */}
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textAlign: 'right' }}>
                   {formatCurrency(item.price)}
                 </div>
 
-                {/* Thành tiền */}
                 <div style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--primary)', textAlign: 'right' }}>
                   {formatCurrency(item.subtotal)}
                 </div>
 
-                {/* Nút xóa dòng */}
                 <div>
                   <button
                     type="button"
@@ -324,9 +380,9 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
               onChange={(e) => setPaymentMethod(e.target.value)}
               style={{ borderColor: '#d97706' }}
             >
-              <option value="CASH">Tiền mặt (CASH)</option>
-              <option value="TRANSFER">Chuyển khoản QR (TRANSFER)</option>
-              <option value="CARD">Quẹt thẻ ngân hàng (CARD)</option>
+              <option value="CASH">Tiền mặt</option>
+              <option value="TRANSFER">Chuyển khoản QR</option>
+              <option value="CARD">Quẹt thẻ ngân hàng</option>
             </select>
           </div>
 
@@ -337,13 +393,9 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
             <span style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--primary)' }}>
               {formatCurrency(calculateTotal())}
             </span>
-            <span style={{ fontSize: '0.725rem', color: '#92400e', display: 'block' }}>
-              * Quản lý qua Redux Saga và Oracle Transaction toàn vẹn
-            </span>
           </div>
         </div>
 
-        {/* Actions */}
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
           <button
             type="button"
@@ -358,7 +410,7 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated }) {
             className="btn btn-primary"
             disabled={loading || items.length === 0}
           >
-            {loading ? 'Đang tạo đơn...' : 'Xác nhận tạo đơn & Thanh toán'}
+            {loading ? 'Đang tạo đơn...' : 'Xác nhận tạo đơn'}
           </button>
         </div>
       </form>

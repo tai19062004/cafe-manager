@@ -9,6 +9,7 @@ import {
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../context/ToastContext';
+import { getEmployeeStatusMeta, formatPositionLabel } from '../utils/labels.js';
 import { Plus, Search, Edit2, Trash2, UserCheck, Phone, Mail, Briefcase } from 'lucide-react';
 
 const initialForm = {
@@ -65,11 +66,12 @@ export default function EmployeesPage() {
 
   const openEditModal = (emp) => {
     setEditingEmployee(emp);
+    const normalizedPos = formatPositionLabel(emp.position);
     setFormData({
       employee_name: emp.employee_name,
       phone: emp.phone || '',
       email: emp.email || '',
-      position: emp.position || 'Nhân viên phục vụ',
+      position: normalizedPos === 'Phục vụ' ? 'Nhân viên phục vụ' : normalizedPos,
       salary: emp.salary || 0,
       status: emp.status || 'ACTIVE'
     });
@@ -87,6 +89,14 @@ export default function EmployeesPage() {
     if (formData.salary !== '' && Number(formData.salary) < 0) {
       showToast('Lương nhân viên không được nhỏ hơn 0.', 'error');
       return;
+    }
+
+    if (formData.phone && formData.phone.trim()) {
+      const cleaned = formData.phone.replace(/[\s.-]/g, '');
+      if (!/^(\+84|0)[0-9]{8,10}$/.test(cleaned)) {
+        showToast('Số điện thoại không hợp lệ (VD: 0987654321).', 'error');
+        return;
+      }
     }
 
     if (formData.email && formData.email.trim()) {
@@ -160,7 +170,7 @@ export default function EmployeesPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Quản lý Nhân sự Quán</h1>
-          <p className="page-subtitle">Danh sách nhân viên quản lý qua Redux Toolkit & Saga</p>
+          <p className="page-subtitle">Danh sách nhân viên quản lý</p>
         </div>
         <button onClick={openCreateModal} className="btn btn-primary">
           <Plus size={18} />
@@ -217,7 +227,7 @@ export default function EmployeesPage() {
                   <td>
                     <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <Briefcase size={12} />
-                      {emp.position || 'Staff'}
+                      {formatPositionLabel(emp.position)}
                     </span>
                   </td>
                   <td style={{ fontWeight: 600, color: 'var(--primary)' }}>
@@ -226,8 +236,8 @@ export default function EmployeesPage() {
                   <td>{emp.phone || '-'}</td>
                   <td>{emp.email || '-'}</td>
                   <td>
-                    <span className={`badge ${emp.status === 'ACTIVE' ? 'badge-success' : 'badge-danger'}`}>
-                      {emp.status}
+                    <span className={`badge ${getEmployeeStatusMeta(emp.status).badge}`}>
+                      {getEmployeeStatusMeta(emp.status).label}
                     </span>
                   </td>
                   <td style={{ textAlign: 'center' }}>
@@ -335,8 +345,8 @@ export default function EmployeesPage() {
               value={formData.status}
               onChange={(e) => setFormData({ ...formData, status: e.target.value })}
             >
-              <option value="ACTIVE">ACTIVE (Đang làm việc)</option>
-              <option value="INACTIVE">INACTIVE (Đã nghỉ việc)</option>
+              <option value="ACTIVE">Đang làm việc</option>
+              <option value="INACTIVE">Đã nghỉ việc</option>
             </select>
           </div>
 
