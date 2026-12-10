@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchDashboardStatsRequest } from '../redux/slices/dashboardSlice.js';
+import { ROLES } from '../utils/permissions.js';
+import { getOrderStatusMeta, getPaymentMethodLabel } from '../utils/labels.js';
 import {
   Coffee,
   Users,
@@ -10,11 +12,14 @@ import {
   TrendingUp,
   RefreshCw,
   Clock,
+  Flame,
+  UtensilsCrossed,
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
 
 export default function DashboardPage() {
   const dispatch = useDispatch();
+  const { user } = useSelector((state) => state.auth);
   const { stats, loading } = useSelector((state) => state.dashboard);
   const { showToast } = useToast();
 
@@ -61,22 +66,31 @@ export default function DashboardPage() {
       color: '#0284c7',
       bgColor: '#e0f2fe'
     },
+    ...(user?.role === ROLES.MANAGER
+      ? [{
+          title: 'Tổng nhân viên',
+          value: stats?.total_employees || 0,
+          icon: UserCheck,
+          color: '#7c3aed',
+          bgColor: '#ede9fe'
+        }]
+      : []),
     {
-      title: 'Tổng nhân viên',
-      value: stats?.total_employees || 0,
-      icon: UserCheck,
-      color: '#7c3aed',
-      bgColor: '#ede9fe'
-    },
-    {
-      title: 'Tổng đơn hàng',
-      value: stats?.total_orders || 0,
-      icon: ShoppingBag,
+      title: 'Đơn đang chờ / Tổng đơn',
+      value: `${stats?.active_orders || 0} / ${stats?.total_orders || 0}`,
+      icon: Flame,
       color: '#ea580c',
       bgColor: '#ffedd5'
     },
     {
-      title: 'Tổng doanh thu',
+      title: 'Bàn đang phục vụ',
+      value: `${stats?.occupied_tables || 0} / ${stats?.total_tables || 0}`,
+      icon: UtensilsCrossed,
+      color: '#0f766e',
+      bgColor: '#ccfbf1'
+    },
+    {
+      title: 'Tổng doanh thu thực tế',
       value: formatCurrency(stats?.total_revenue),
       icon: DollarSign,
       color: '#16a34a',
@@ -92,16 +106,16 @@ export default function DashboardPage() {
         <div>
           <h1 className="page-title">Dashboard Tổng Quan</h1>
           <p className="page-subtitle">
-            Quản lý API bằng Redux Toolkit + Redux Saga kết nối Oracle AI Database Free 26ai
+            Thống kê doanh thu chính xác (đã loại trừ đơn hủy) từ Oracle AI Database Free 26ai
           </p>
         </div>
         <button onClick={fetchStats} className="btn btn-secondary" disabled={loading}>
-          <RefreshCw size={16} className={loading ? 'spinner' : ''} />
+          <RefreshCw size={16} />
           <span>Làm mới dữ liệu</span>
         </button>
       </div>
 
-      {/* 5 Thẻ thống kê chính */}
+      {/* Thẻ thống kê chính */}
       <div style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
@@ -144,7 +158,7 @@ export default function DashboardPage() {
                   {card.title}
                 </p>
                 <h3 style={{
-                  fontSize: card.isCurrency ? '1.25rem' : '1.5rem',
+                  fontSize: card.isCurrency ? '1.2rem' : '1.45rem',
                   fontWeight: 700,
                   color: 'var(--text-main)',
                   marginTop: 4
@@ -158,12 +172,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Grid: Recent Orders & Top Selling Products */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '2fr 1.2fr',
-        gap: 24,
-        marginBottom: 28
-      }}>
+      <div className="dashboard-split-grid">
         {/* Recent Orders */}
         <div style={{
           backgroundColor: 'var(--bg-card)',
@@ -198,27 +207,27 @@ export default function DashboardPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {stats?.recent_orders?.map((order) => (
-                    <tr key={order.order_id}>
-                      <td style={{ fontWeight: 600 }}>#{order.order_id}</td>
-                      <td>{order.customer_name}</td>
-                      <td>
-                        <span className="badge badge-info">{order.table_name}</span>
-                      </td>
-                      <td>{order.employee_name}</td>
-                      <td style={{ fontWeight: 600, color: 'var(--primary)' }}>
-                        {formatCurrency(order.total_amount)}
-                      </td>
-                      <td>
-                        <span className={`badge ${
-                          order.status === 'COMPLETED' ? 'badge-success' :
-                          order.status === 'CANCELLED' ? 'badge-danger' : 'badge-warning'
-                        }`}>
-                          {order.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {stats?.recent_orders?.map((order) => {
+                    const st = getOrderStatusMeta(order.status);
+                    return (
+                      <tr key={order.order_id}>
+                        <td style={{ fontWeight: 600 }}>#{order.order_id}</td>
+                        <td>{order.customer_name}</td>
+                        <td>
+                          <span className="badge badge-info">{order.table_name}</span>
+                        </td>
+                        <td>{order.employee_name}</td>
+                        <td style={{ fontWeight: 600, color: 'var(--primary)' }}>
+                          {formatCurrency(order.total_amount)}
+                        </td>
+                        <td>
+                          <span className={`badge ${st.badge}`}>
+                            {st.label}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -303,7 +312,7 @@ export default function DashboardPage() {
           boxShadow: 'var(--shadow-sm)'
         }}>
           <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: 14 }}>
-            Phương thức thanh toán đã sử dụng
+            Phương thức thanh toán đã thu
           </h3>
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
             {stats.payment_methods.map((method, i) => (
@@ -319,7 +328,7 @@ export default function DashboardPage() {
                 }}
               >
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  {method.payment_method}
+                  {getPaymentMethodLabel(method.payment_method)}
                 </p>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4 }}>
                   <span style={{ fontSize: '1.15rem', fontWeight: 700 }}>

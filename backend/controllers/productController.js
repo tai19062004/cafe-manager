@@ -1,6 +1,7 @@
 import db from '../config/database.js';
 import response from '../utils/response.js';
 import oracledb from 'oracledb';
+import { ROLES } from '../utils/roles.js';
 
 // GET /api/products - Lấy danh sách sản phẩm (có JOIN CATEGORY, hỗ trợ filter & search)
 export const getAllProducts = async (req, res, next) => {
@@ -82,18 +83,16 @@ export const createProduct = async (req, res, next) => {
   try {
     const { category_id, product_name, price, unit, description, status } = req.body;
 
-    // Validation
     if (!product_name || !product_name.trim()) {
       return response.error(res, 'Tên sản phẩm không được để trống.', 400);
     }
     if (category_id === undefined || category_id === null) {
       return response.error(res, 'Vui lòng chọn danh mục cho sản phẩm.', 400);
     }
-    if (price === undefined || price === null || Number(price) < 0) {
+    if (price === undefined || price === null || isNaN(Number(price)) || Number(price) < 0) {
       return response.error(res, 'Giá sản phẩm phải là số lớn hơn hoặc bằng 0.', 400);
     }
 
-    // Kiểm tra category_id có tồn tại không
     const catCheck = await db.execute(
       `SELECT category_id, category_name FROM CATEGORY WHERE category_id = :catId`,
       { catId: Number(category_id) }
@@ -169,23 +168,49 @@ export const updateProduct = async (req, res, next) => {
     const { id } = req.params;
     const { category_id, product_name, price, unit, description, status } = req.body;
 
+    const existingRes = await db.execute(
+      `SELECT p.product_id, p.category_id, p.product_name, p.price, p.unit, p.description, p.status, c.category_name
+       FROM PRODUCT p
+       LEFT JOIN CATEGORY c ON p.category_id = c.category_id
+       WHERE p.product_id = :id`,
+      { id: Number(id) }
+    );
+    if (existingRes.rows.length === 0) {
+      return response.error(res, 'Không tìm thấy sản phẩm để cập nhật.', 404);
+    }
+    const existing = existingRes.rows[0];
+
+    // BARISTA chỉ được bật/tắt trạng thái còn món (ACTIVE / INACTIVE)
+    if (req.user && req.user.role === ROLES.BARISTA) {
+      const nextStatus = status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+      await db.execute(
+        `UPDATE PRODUCT SET status = :status WHERE product_id = :id`,
+        { status: nextStatus, id: Number(id) }
+      );
+      return response.success(res, {
+        ...existing,
+        status: nextStatus
+      });
+    }
+
     if (!product_name || !product_name.trim()) {
       return response.error(res, 'Tên sản phẩm không được để trống.', 400);
     }
     if (category_id === undefined || category_id === null) {
       return response.error(res, 'Vui lòng chọn danh mục cho sản phẩm.', 400);
     }
-    if (price === undefined || price === null || Number(price) < 0) {
+    if (price === undefined || price === null || isNaN(Number(price)) || Number(price) < 0) {
       return response.error(res, 'Giá sản phẩm phải là số lớn hơn hoặc bằng 0.', 400);
     }
 
-    const check = await db.execute(
-      `SELECT product_id FROM PRODUCT WHERE product_id = :id`,
-      { id: Number(id) }
+    const catCheck = await db.execute(
+      `SELECT category_id, category_name FROM CATEGORY WHERE category_id = :catId`,
+      { catId: Number(category_id) }
     );
-    if (check.rows.length === 0) {
-      return response.error(res, 'Không tìm thấy sản phẩm để cập nhật.', 404);
+    if (catCheck.rows.length === 0) {
+      return response.error(res, 'Danh mục không tồn tại.', 400);
     }
+    const category_name = catCheck.rows[0].category_name;
 
     await db.execute(
       `UPDATE PRODUCT 
@@ -210,6 +235,7 @@ export const updateProduct = async (req, res, next) => {
     return response.success(res, {
       product_id: Number(id),
       category_id: Number(category_id),
+      category_name,
       product_name: product_name.trim(),
       price: Number(price),
       unit: unit ? unit.trim() : null,

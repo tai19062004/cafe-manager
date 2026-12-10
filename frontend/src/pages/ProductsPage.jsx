@@ -7,6 +7,8 @@ import {
   deleteProductRequest,
 } from '../redux/slices/productSlice.js';
 import { fetchCategoriesRequest } from '../redux/slices/categorySlice.js';
+import { hasPermission } from '../utils/permissions.js';
+import { getProductStatusMeta } from '../utils/labels.js';
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../context/ToastContext';
@@ -17,6 +19,7 @@ import {
   Trash2,
   Coffee,
   Filter,
+  Power,
 } from 'lucide-react';
 
 const initialForm = {
@@ -30,9 +33,13 @@ const initialForm = {
 
 export default function ProductsPage() {
   const dispatch = useDispatch();
+  const { user } = useSelector((state) => state.auth);
   const { products, loading } = useSelector((state) => state.product);
   const { categories } = useSelector((state) => state.category);
   const { showToast } = useToast();
+
+  const canManage = hasPermission(user?.role, 'MANAGE_PRODUCTS');
+  const canToggleStatus = hasPermission(user?.role, 'TOGGLE_PRODUCT_STATUS');
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -93,6 +100,24 @@ export default function ProductsPage() {
       status: product.status || 'ACTIVE'
     });
     setIsModalOpen(true);
+  };
+
+  const handleToggleAvailability = (prod) => {
+    const nextStatus = prod.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    dispatch(
+      updateProductRequest({
+        id: prod.product_id,
+        data: { ...prod, status: nextStatus },
+        onSuccess: () => {
+          showToast(
+            nextStatus === 'ACTIVE'
+              ? `Đã mở bán lại món "${prod.product_name}".`
+              : `Đã tạm ngưng món "${prod.product_name}".`
+          );
+        },
+        onError: (msg) => showToast(msg, 'error'),
+      })
+    );
   };
 
   const handleFormSubmit = (e) => {
@@ -175,12 +200,18 @@ export default function ProductsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Quản lý Sản phẩm (Đồ uống & Món)</h1>
-          <p className="page-subtitle">Quản lý danh sách các món qua Redux Toolkit & Redux Saga</p>
+          <p className="page-subtitle">
+            {canManage
+              ? 'Quản lý danh sách món, giá bán và danh mục liên kết'
+              : 'Xem thực đơn và giá bán hiện hành của quán'}
+          </p>
         </div>
-        <button onClick={openCreateModal} className="btn btn-primary">
-          <Plus size={18} />
-          <span>Thêm món mới</span>
-        </button>
+        {canManage && (
+          <button onClick={openCreateModal} className="btn btn-primary">
+            <Plus size={18} />
+            <span>Thêm món mới</span>
+          </button>
+        )}
       </div>
 
       {/* Filter and Search Bar */}
@@ -227,7 +258,6 @@ export default function ProductsPage() {
         <div className="state-container" style={{ background: '#fff', borderRadius: 12, border: '1px solid var(--border)' }}>
           <Coffee size={40} color="var(--text-muted)" style={{ marginBottom: 12 }} />
           <p style={{ fontWeight: 600 }}>Không tìm thấy sản phẩm nào</p>
-          <p style={{ fontSize: '0.85rem' }}>Thử thay đổi từ khóa tìm kiếm hoặc bấm "Thêm món mới"</p>
         </div>
       ) : (
         <div className="table-container">
@@ -241,7 +271,9 @@ export default function ProductsPage() {
                 <th>Đơn vị tính</th>
                 <th>Mô tả</th>
                 <th>Trạng thái</th>
-                <th style={{ textAlign: 'center', width: 100 }}>Thao tác</th>
+                {(canManage || canToggleStatus) && (
+                  <th style={{ textAlign: 'center', width: 130 }}>Thao tác</th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -266,28 +298,44 @@ export default function ProductsPage() {
                     {prod.description || '-'}
                   </td>
                   <td>
-                    <span className={`badge ${prod.status === 'ACTIVE' ? 'badge-success' : 'badge-danger'}`}>
-                      {prod.status}
+                    <span className={`badge ${getProductStatusMeta(prod.status).badge}`}>
+                      {getProductStatusMeta(prod.status).label}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                      <button
-                        onClick={() => openEditModal(prod)}
-                        className="btn-icon"
-                        title="Chỉnh sửa"
-                      >
-                        <Edit2 size={15} />
-                      </button>
-                      <button
-                        onClick={() => setDeleteId(prod.product_id)}
-                        className="btn-icon delete"
-                        title="Xóa món"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
+                  {(canManage || canToggleStatus) && (
+                    <td style={{ textAlign: 'center' }}>
+                      <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                        {canToggleStatus && (
+                          <button
+                            onClick={() => handleToggleAvailability(prod)}
+                            className="btn-icon"
+                            title={prod.status === 'ACTIVE' ? 'Tạm ngưng (Hết món)' : 'Mở bán lại'}
+                            style={{ color: prod.status === 'ACTIVE' ? '#16a34a' : '#dc2626' }}
+                          >
+                            <Power size={15} />
+                          </button>
+                        )}
+                        {canManage && (
+                          <>
+                            <button
+                              onClick={() => openEditModal(prod)}
+                              className="btn-icon"
+                              title="Chỉnh sửa"
+                            >
+                              <Edit2 size={15} />
+                            </button>
+                            <button
+                              onClick={() => setDeleteId(prod.product_id)}
+                              className="btn-icon delete"
+                              title="Xóa món"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -367,8 +415,8 @@ export default function ProductsPage() {
                 value={formData.status}
                 onChange={(e) => setFormData({ ...formData, status: e.target.value })}
               >
-                <option value="ACTIVE">ACTIVE (Đang bán)</option>
-                <option value="INACTIVE">INACTIVE (Tạm ngưng)</option>
+                <option value="ACTIVE">Đang bán</option>
+                <option value="INACTIVE">Tạm ngưng</option>
               </select>
             </div>
           </div>

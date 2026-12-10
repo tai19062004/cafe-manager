@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchPaymentsRequest } from '../redux/slices/paymentSlice.js';
 import { useToast } from '../context/ToastContext';
+import { getPaymentMethodLabel, getPaymentStatusMeta } from '../utils/labels.js';
 import { CreditCard, Filter, RefreshCw } from 'lucide-react';
 
 export default function PaymentsPage() {
@@ -38,7 +39,7 @@ export default function PaymentsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Quản lý Thanh toán & Doanh thu</h1>
-          <p className="page-subtitle">Sổ cái giao dịch thanh toán quản lý qua Redux Toolkit & Saga</p>
+          <p className="page-subtitle">Sổ cái giao dịch thanh toán quản lý</p>
         </div>
         <button onClick={fetchPayments} className="btn btn-secondary">
           <RefreshCw size={16} />
@@ -57,9 +58,9 @@ export default function PaymentsPage() {
             onChange={(e) => setMethodFilter(e.target.value)}
           >
             <option value="">-- Tất cả phương thức --</option>
-            <option value="CASH">Tiền mặt (CASH)</option>
-            <option value="TRANSFER">Chuyển khoản (TRANSFER)</option>
-            <option value="CARD">Thẻ ngân hàng (CARD)</option>
+            <option value="CASH">Tiền mặt</option>
+            <option value="TRANSFER">Chuyển khoản</option>
+            <option value="CARD">Thẻ ngân hàng</option>
           </select>
         </div>
 
@@ -70,8 +71,9 @@ export default function PaymentsPage() {
           onChange={(e) => setStatusFilter(e.target.value)}
         >
           <option value="">-- Tất cả trạng thái --</option>
-          <option value="PAID">Đã thanh toán (PAID)</option>
-          <option value="PENDING">Chờ xử lý (PENDING)</option>
+          <option value="PAID">Đã thanh toán</option>
+          <option value="PENDING">Chưa thanh toán</option>
+          <option value="CANCELLED">Đã hủy</option>
         </select>
       </div>
 
@@ -120,12 +122,12 @@ export default function PaymentsPage() {
                   </td>
                   <td>
                     <span className="badge badge-warning" style={{ fontWeight: 600 }}>
-                      {p.payment_method}
+                      {getPaymentMethodLabel(p.payment_method)}
                     </span>
                   </td>
                   <td>
-                    <span className={`badge ${p.status === 'PAID' ? 'badge-success' : 'badge-danger'}`}>
-                      {p.status}
+                    <span className={`badge ${getPaymentStatusMeta(p.status).badge}`}>
+                      {getPaymentStatusMeta(p.status).label}
                     </span>
                   </td>
                 </tr>

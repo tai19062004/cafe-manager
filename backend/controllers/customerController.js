@@ -1,6 +1,8 @@
 import db from '../config/database.js';
 import response from '../utils/response.js';
 import oracledb from 'oracledb';
+import { isValidEmail, isValidPhone } from '../utils/validators.js';
+import { ROLES } from '../utils/roles.js';
 
 // GET /api/customers - Lấy danh sách khách hàng (hỗ trợ tìm kiếm theo tên, phone, email)
 export const getAllCustomers = async (req, res, next) => {
@@ -41,6 +43,11 @@ export const getAllCustomers = async (req, res, next) => {
 export const getCustomerById = async (req, res, next) => {
   try {
     const { id } = req.params;
+
+    if (req.user && req.user.role === ROLES.CUSTOMER && Number(id) !== Number(req.user.id)) {
+      return response.error(res, 'Bạn chỉ được phép xem thông tin của chính mình.', 403);
+    }
+
     const result = await db.execute(
       `SELECT customer_id, customer_name, phone, email, address, status 
        FROM CUSTOMER 
@@ -68,12 +75,12 @@ export const createCustomer = async (req, res, next) => {
       return response.error(res, 'Tên khách hàng không được để trống.', 400);
     }
 
-    // Email format validation nếu có
-    if (email && email.trim()) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email.trim())) {
-        return response.error(res, 'Định dạng email không hợp lệ.', 400);
-      }
+    if (phone && phone.trim() && !isValidPhone(phone)) {
+      return response.error(res, 'Số điện thoại không hợp lệ (VD: 0901234567).', 400);
+    }
+
+    if (email && email.trim() && !isValidEmail(email)) {
+      return response.error(res, 'Định dạng email không hợp lệ.', 400);
     }
 
     conn = await db.getConnection();
@@ -138,24 +145,33 @@ export const updateCustomer = async (req, res, next) => {
     const { id } = req.params;
     const { customer_name, phone, email, address, status } = req.body;
 
+    if (req.user && req.user.role === ROLES.CUSTOMER && Number(id) !== Number(req.user.id)) {
+      return response.error(res, 'Bạn chỉ được phép cập nhật thông tin của chính mình.', 403);
+    }
+
     if (!customer_name || !customer_name.trim()) {
       return response.error(res, 'Tên khách hàng không được để trống.', 400);
     }
 
-    if (email && email.trim()) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email.trim())) {
-        return response.error(res, 'Định dạng email không hợp lệ.', 400);
-      }
+    if (phone && phone.trim() && !isValidPhone(phone)) {
+      return response.error(res, 'Số điện thoại không hợp lệ (VD: 0901234567).', 400);
+    }
+
+    if (email && email.trim() && !isValidEmail(email)) {
+      return response.error(res, 'Định dạng email không hợp lệ.', 400);
     }
 
     const check = await db.execute(
-      `SELECT customer_id FROM CUSTOMER WHERE customer_id = :id`,
+      `SELECT customer_id, status FROM CUSTOMER WHERE customer_id = :id`,
       { id: Number(id) }
     );
     if (check.rows.length === 0) {
       return response.error(res, 'Không tìm thấy khách hàng để cập nhật.', 404);
     }
+
+    const finalStatus = req.user?.role === ROLES.CUSTOMER
+      ? check.rows[0].status
+      : (status || 'ACTIVE');
 
     await db.execute(
       `UPDATE CUSTOMER 
@@ -171,7 +187,7 @@ export const updateCustomer = async (req, res, next) => {
         phone: phone ? phone.trim() : null,
         email: email ? email.trim() : null,
         address: address ? address.trim() : null,
-        status: status || 'ACTIVE'
+        status: finalStatus
       }
     );
 
@@ -181,7 +197,7 @@ export const updateCustomer = async (req, res, next) => {
       phone: phone ? phone.trim() : null,
       email: email ? email.trim() : null,
       address: address ? address.trim() : null,
-      status: status || 'ACTIVE'
+      status: finalStatus
     });
   } catch (err) {
     next(err);

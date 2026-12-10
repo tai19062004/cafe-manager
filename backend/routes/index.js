@@ -1,5 +1,6 @@
 import express from 'express';
 
+import authRoutes from './authRoutes.js';
 import categoryRoutes from './categoryRoutes.js';
 import productRoutes from './productRoutes.js';
 import customerRoutes from './customerRoutes.js';
@@ -12,7 +13,7 @@ import dashboardRoutes from './dashboardRoutes.js';
 
 const router = express.Router();
 
-// Health Check Endpoint
+// Health Check Endpoint (Public)
 router.get('/health', (req, res) => {
   res.json({
     success: true,
@@ -20,7 +21,10 @@ router.get('/health', (req, res) => {
   });
 });
 
-// Resource Routes
+// Authentication Routes
+router.use('/auth', authRoutes);
+
+// Resource Routes (có bảo vệ RBAC trong từng route module)
 router.use('/categories', categoryRoutes);
 router.use('/products', productRoutes);
 router.use('/customers', customerRoutes);

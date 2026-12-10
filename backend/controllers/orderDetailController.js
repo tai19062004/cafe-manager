@@ -1,10 +1,24 @@
 import db from '../config/database.js';
 import response from '../utils/response.js';
+import { ROLES } from '../utils/roles.js';
 
 // GET /api/order-details/by-order/:orderId - Lấy các món của một đơn hàng
 export const getOrderDetailsByOrderId = async (req, res, next) => {
   try {
     const { orderId } = req.params;
+
+    if (req.user && req.user.role === ROLES.CUSTOMER) {
+      const ownerRes = await db.execute(
+        `SELECT customer_id FROM ORDERS WHERE order_id = :orderId`,
+        { orderId: Number(orderId) }
+      );
+      if (ownerRes.rows.length === 0) {
+        return response.error(res, 'Không tìm thấy đơn hàng.', 404);
+      }
+      if (Number(ownerRes.rows[0].customer_id) !== Number(req.user.id)) {
+        return response.error(res, 'Bạn không có quyền xem chi tiết đơn hàng này.', 403);
+      }
+    }
 
     const sql = `
       SELECT od.order_id, 

@@ -10,6 +10,9 @@ import {
   createOrderRequest,
   createOrderSuccess,
   createOrderFailure,
+  markOrderPaidRequest,
+  markOrderPaidSuccess,
+  markOrderPaidFailure,
   updateOrderStatusRequest,
   updateOrderStatusSuccess,
   updateOrderStatusFailure,
@@ -18,6 +21,7 @@ import {
   deleteOrderFailure,
 } from '../slices/orderSlice.js';
 import { fetchTablesRequest } from '../slices/tableSlice.js';
+import { fetchNotificationsRequest } from '../slices/notificationSlice.js';
 
 function* handleFetchOrders(action) {
   try {
@@ -53,12 +57,27 @@ function* handleCreateOrder(action) {
     const res = yield call(orderApi.create, data);
     if (res.success) {
       yield put(createOrderSuccess(res.data));
-      // Re-fetch tables so table status updates to OCCUPIED
       yield put(fetchTablesRequest());
+      yield put(fetchNotificationsRequest());
       if (onSuccess) onSuccess(res.data);
     }
   } catch (err) {
     yield put(createOrderFailure(err.message));
+    if (action.payload?.onError) action.payload.onError(err.message);
+  }
+}
+
+function* handleMarkOrderPaid(action) {
+  try {
+    const { id, payment_method, onSuccess, onError } = action.payload;
+    const res = yield call(orderApi.markPaid, id, payment_method);
+    if (res.success) {
+      yield put(markOrderPaidSuccess(res.data));
+      yield put(fetchNotificationsRequest());
+      if (onSuccess) onSuccess(res.data);
+    }
+  } catch (err) {
+    yield put(markOrderPaidFailure(err.message));
     if (action.payload?.onError) action.payload.onError(err.message);
   }
 }
@@ -68,9 +87,9 @@ function* handleUpdateOrderStatus(action) {
     const { id, status, onSuccess, onError } = action.payload;
     const res = yield call(orderApi.updateStatus, id, status);
     if (res.success) {
-      yield put(updateOrderStatusSuccess({ order_id: id, status }));
-      // Re-fetch tables so table status updates back to AVAILABLE
+      yield put(updateOrderStatusSuccess(res.data));
       yield put(fetchTablesRequest());
+      yield put(fetchNotificationsRequest());
       if (onSuccess) onSuccess(res.data);
     }
   } catch (err) {
@@ -86,6 +105,7 @@ function* handleDeleteOrder(action) {
     if (res.success) {
       yield put(deleteOrderSuccess(id));
       yield put(fetchTablesRequest());
+      yield put(fetchNotificationsRequest());
       if (onSuccess) onSuccess(id);
     }
   } catch (err) {
@@ -98,7 +118,7 @@ export default function* orderSaga() {
   yield takeLatest(fetchOrdersRequest.type, handleFetchOrders);
   yield takeLatest(fetchOrderByIdRequest.type, handleFetchOrderById);
   yield takeLatest(createOrderRequest.type, handleCreateOrder);
+  yield takeLatest(markOrderPaidRequest.type, handleMarkOrderPaid);
   yield takeLatest(updateOrderStatusRequest.type, handleUpdateOrderStatus);
   yield takeLatest(deleteOrderRequest.type, handleDeleteOrder);
 }
-

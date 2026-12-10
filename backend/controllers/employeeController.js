@@ -1,6 +1,7 @@
 import db from '../config/database.js';
 import response from '../utils/response.js';
 import oracledb from 'oracledb';
+import { isValidEmail, isValidPhone } from '../utils/validators.js';
 
 // GET /api/employees - Lấy danh sách nhân viên
 export const getAllEmployees = async (req, res, next) => {
@@ -73,15 +74,16 @@ export const createEmployee = async (req, res, next) => {
       return response.error(res, 'Tên nhân viên không được để trống.', 400);
     }
 
-    if (salary !== undefined && salary !== null && Number(salary) < 0) {
+    if (salary !== undefined && salary !== null && (isNaN(Number(salary)) || Number(salary) < 0)) {
       return response.error(res, 'Lương nhân viên không được âm.', 400);
     }
 
-    if (email && email.trim()) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email.trim())) {
-        return response.error(res, 'Định dạng email không hợp lệ.', 400);
-      }
+    if (phone && phone.trim() && !isValidPhone(phone)) {
+      return response.error(res, 'Số điện thoại không hợp lệ (VD: 0987654321).', 400);
+    }
+
+    if (email && email.trim() && !isValidEmail(email)) {
+      return response.error(res, 'Định dạng email không hợp lệ.', 400);
     }
 
     conn = await db.getConnection();
@@ -97,7 +99,7 @@ export const createEmployee = async (req, res, next) => {
           employee_name: employee_name.trim(),
           phone: phone ? phone.trim() : null,
           email: email ? email.trim() : null,
-          position: position ? position.trim() : 'Staff',
+          position: position ? position.trim() : 'Nhân viên phục vụ',
           salary: salary !== undefined && salary !== null ? Number(salary) : 0,
           status: status || 'ACTIVE',
           new_id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER }
@@ -115,7 +117,7 @@ export const createEmployee = async (req, res, next) => {
           employee_name: employee_name.trim(),
           phone: phone ? phone.trim() : null,
           email: email ? email.trim() : null,
-          position: position ? position.trim() : 'Staff',
+          position: position ? position.trim() : 'Nhân viên phục vụ',
           salary: salary !== undefined && salary !== null ? Number(salary) : 0,
           status: status || 'ACTIVE'
         },
@@ -128,7 +130,7 @@ export const createEmployee = async (req, res, next) => {
       employee_name: employee_name.trim(),
       phone: phone ? phone.trim() : null,
       email: email ? email.trim() : null,
-      position: position ? position.trim() : 'Staff',
+      position: position ? position.trim() : 'Nhân viên phục vụ',
       salary: salary !== undefined && salary !== null ? Number(salary) : 0,
       status: status || 'ACTIVE'
     };
@@ -153,15 +155,16 @@ export const updateEmployee = async (req, res, next) => {
       return response.error(res, 'Tên nhân viên không được để trống.', 400);
     }
 
-    if (salary !== undefined && salary !== null && Number(salary) < 0) {
+    if (salary !== undefined && salary !== null && (isNaN(Number(salary)) || Number(salary) < 0)) {
       return response.error(res, 'Lương nhân viên không được âm.', 400);
     }
 
-    if (email && email.trim()) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email.trim())) {
-        return response.error(res, 'Định dạng email không hợp lệ.', 400);
-      }
+    if (phone && phone.trim() && !isValidPhone(phone)) {
+      return response.error(res, 'Số điện thoại không hợp lệ (VD: 0987654321).', 400);
+    }
+
+    if (email && email.trim() && !isValidEmail(email)) {
+      return response.error(res, 'Định dạng email không hợp lệ.', 400);
     }
 
     const check = await db.execute(
@@ -186,7 +189,7 @@ export const updateEmployee = async (req, res, next) => {
         employee_name: employee_name.trim(),
         phone: phone ? phone.trim() : null,
         email: email ? email.trim() : null,
-        position: position ? position.trim() : 'Staff',
+        position: position ? position.trim() : 'Nhân viên phục vụ',
         salary: salary !== undefined && salary !== null ? Number(salary) : 0,
         status: status || 'ACTIVE'
       }
@@ -197,7 +200,7 @@ export const updateEmployee = async (req, res, next) => {
       employee_name: employee_name.trim(),
       phone: phone ? phone.trim() : null,
       email: email ? email.trim() : null,
-      position: position ? position.trim() : 'Staff',
+      position: position ? position.trim() : 'Nhân viên phục vụ',
       salary: salary !== undefined && salary !== null ? Number(salary) : 0,
       status: status || 'ACTIVE'
     });
