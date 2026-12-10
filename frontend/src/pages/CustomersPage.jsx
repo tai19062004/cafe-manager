@@ -1,9 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import customerApi from '../api/customerApi';
+import { useDispatch, useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
+import {
+  fetchCustomersRequest,
+  createCustomerRequest,
+  updateCustomerRequest,
+  deleteCustomerRequest,
+} from '../redux/slices/customerSlice.js';
+import { hasPermission } from '../utils/permissions.js';
+import { getGeneralStatusMeta } from '../utils/labels.js';
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../context/ToastContext';
-import { Plus, Search, Edit2, Trash2, Users, Phone, Mail, MapPin } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Users, Phone, Mail, MapPin, Receipt } from 'lucide-react';
 
 const initialForm = {
   customer_name: '',
@@ -14,8 +23,15 @@ const initialForm = {
 };
 
 export default function CustomersPage() {
-  const [customers, setCustomers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const { user } = useSelector((state) => state.auth);
+  const { customers, loading } = useSelector((state) => state.customer);
+  const { showToast } = useToast();
+
+  const canManage = hasPermission(user?.role, 'MANAGE_CUSTOMERS');
+  const canDelete = hasPermission(user?.role, 'DELETE_CUSTOMER');
+
   const [search, setSearch] = useState('');
 
   // Modal
@@ -28,27 +44,20 @@ export default function CustomersPage() {
   const [deleteId, setDeleteId] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
-  const { showToast } = useToast();
-
-  const fetchCustomers = async () => {
-    setLoading(true);
-    try {
-      const params = {};
-      if (search.trim()) params.search = search.trim();
-      const res = await customerApi.getAll(params);
-      if (res.success) {
-        setCustomers(res.data);
-      }
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setLoading(false);
-    }
+  const fetchCustomers = () => {
+    const params = {};
+    if (search.trim()) params.search = search.trim();
+    dispatch(
+      fetchCustomersRequest({
+        params,
+        onError: (msg) => showToast(msg, 'error'),
+      })
+    );
   };
 
   useEffect(() => {
     fetchCustomers();
-  }, []);
+  }, [dispatch]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -73,12 +82,20 @@ export default function CustomersPage() {
     setIsModalOpen(true);
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
 
     if (!formData.customer_name.trim()) {
       showToast('Tên khách hàng không được để trống.', 'error');
       return;
+    }
+
+    if (formData.phone && formData.phone.trim()) {
+      const cleaned = formData.phone.replace(/[\s.-]/g, '');
+      if (!/^(\+84|0)[0-9]{8,10}$/.test(cleaned)) {
+        showToast('Số điện thoại không hợp lệ (VD: 0901234567).', 'error');
+        return;
+      }
     }
 
     if (formData.email && formData.email.trim()) {
@@ -90,36 +107,57 @@ export default function CustomersPage() {
     }
 
     setFormLoading(true);
-    try {
-      if (editingCustomer) {
-        await customerApi.update(editingCustomer.customer_id, formData);
-        showToast('Cập nhật khách hàng thành công!');
-      } else {
-        await customerApi.create(formData);
-        showToast('Thêm khách hàng mới thành công!');
-      }
-      setIsModalOpen(false);
-      fetchCustomers();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setFormLoading(false);
+    if (editingCustomer) {
+      dispatch(
+        updateCustomerRequest({
+          id: editingCustomer.customer_id,
+          data: formData,
+          onSuccess: () => {
+            setFormLoading(false);
+            setIsModalOpen(false);
+            showToast('Cập nhật khách hàng thành công!');
+          },
+          onError: (msg) => {
+            setFormLoading(false);
+            showToast(msg, 'error');
+          },
+        })
+      );
+    } else {
+      dispatch(
+        createCustomerRequest({
+          data: formData,
+          onSuccess: () => {
+            setFormLoading(false);
+            setIsModalOpen(false);
+            showToast('Thêm khách hàng mới thành công!');
+          },
+          onError: (msg) => {
+            setFormLoading(false);
+            showToast(msg, 'error');
+          },
+        })
+      );
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!deleteId) return;
     setDeleteLoading(true);
-    try {
-      await customerApi.delete(deleteId);
-      showToast('Đã xóa khách hàng.');
-      setDeleteId(null);
-      fetchCustomers();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setDeleteLoading(false);
-    }
+    dispatch(
+      deleteCustomerRequest({
+        id: deleteId,
+        onSuccess: () => {
+          setDeleteLoading(false);
+          setDeleteId(null);
+          showToast('Đã xóa khách hàng.');
+        },
+        onError: (msg) => {
+          setDeleteLoading(false);
+          showToast(msg, 'error');
+        },
+      })
+    );
   };
 
   return (
@@ -127,12 +165,14 @@ export default function CustomersPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Quản lý Khách hàng</h1>
-          <p className="page-subtitle">Thông tin khách hàng thân thiết và tích điểm của quán café</p>
+          <p className="page-subtitle">Thông tin khách hàng, liên hệ và tra cứu lịch sử đơn đã đặt</p>
         </div>
-        <button onClick={openCreateModal} className="btn btn-primary">
-          <Plus size={18} />
-          <span>Thêm khách hàng</span>
-        </button>
+        {canManage && (
+          <button onClick={openCreateModal} className="btn btn-primary">
+            <Plus size={18} />
+            <span>Thêm khách hàng</span>
+          </button>
+        )}
       </div>
 
       {/* Search */}
@@ -151,10 +191,10 @@ export default function CustomersPage() {
         </button>
       </div>
 
-      {loading ? (
+      {loading && customers.length === 0 ? (
         <div className="state-container">
           <div className="spinner" />
-          <p>Đang tải danh sách khách hàng...</p>
+          <p>Đang tải danh sách khách hàng qua Redux Saga...</p>
         </div>
       ) : customers.length === 0 ? (
         <div className="state-container" style={{ background: '#fff', borderRadius: 12, border: '1px solid var(--border)' }}>
@@ -172,7 +212,7 @@ export default function CustomersPage() {
                 <th>Email</th>
                 <th>Địa Chỉ</th>
                 <th>Trạng Thái</th>
-                <th style={{ textAlign: 'center', width: 100 }}>Thao tác</th>
+                <th style={{ textAlign: 'center', width: 130 }}>Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -205,26 +245,38 @@ export default function CustomersPage() {
                     ) : '-'}
                   </td>
                   <td>
-                    <span className={`badge ${c.status === 'ACTIVE' ? 'badge-success' : 'badge-danger'}`}>
-                      {c.status}
+                    <span className={`badge ${getGeneralStatusMeta(c.status).badge}`}>
+                      {getGeneralStatusMeta(c.status).label}
                     </span>
                   </td>
                   <td style={{ textAlign: 'center' }}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
                       <button
-                        onClick={() => openEditModal(c)}
+                        onClick={() => navigate(`/orders?customer_id=${c.customer_id}`)}
                         className="btn-icon"
-                        title="Chỉnh sửa"
+                        title="Xem lịch sử đơn hàng của khách này"
+                        style={{ color: 'var(--primary)' }}
                       >
-                        <Edit2 size={15} />
+                        <Receipt size={15} />
                       </button>
-                      <button
-                        onClick={() => setDeleteId(c.customer_id)}
-                        className="btn-icon delete"
-                        title="Xóa khách hàng"
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      {canManage && (
+                        <button
+                          onClick={() => openEditModal(c)}
+                          className="btn-icon"
+                          title="Chỉnh sửa"
+                        >
+                          <Edit2 size={15} />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          onClick={() => setDeleteId(c.customer_id)}
+                          className="btn-icon delete"
+                          title="Xóa khách hàng"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -295,8 +347,8 @@ export default function CustomersPage() {
               value={formData.status}
               onChange={(e) => setFormData({ ...formData, status: e.target.value })}
             >
-              <option value="ACTIVE">ACTIVE (Hoạt động)</option>
-              <option value="INACTIVE">INACTIVE (Khóa/Tạm ngừng)</option>
+              <option value="ACTIVE">Hoạt động</option>
+              <option value="INACTIVE">Tạm ngưng</option>
             </select>
           </div>
 
@@ -332,4 +384,3 @@ export default function CustomersPage() {
     </div>
   );
 }
-

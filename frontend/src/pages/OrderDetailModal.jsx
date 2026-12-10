@@ -1,38 +1,39 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { fetchOrderByIdRequest, clearCurrentOrder } from '../redux/slices/orderSlice.js';
 import Modal from '../components/Modal';
-import orderApi from '../api/orderApi';
 import { useToast } from '../context/ToastContext';
-import { Receipt, Calendar, User, UserCheck, UtensilsCrossed, CreditCard } from 'lucide-react';
+import {
+  getOrderStatusMeta,
+  getPaymentStatusMeta,
+  getPaymentMethodLabel,
+} from '../utils/labels.js';
+import { Printer } from 'lucide-react';
 
 export default function OrderDetailModal({ isOpen, onClose, orderId }) {
-  const [order, setOrder] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const dispatch = useDispatch();
+  const { currentOrder: order, loading } = useSelector((state) => state.order);
   const { showToast } = useToast();
 
   useEffect(() => {
     if (isOpen && orderId) {
-      const fetchDetail = async () => {
-        setLoading(true);
-        try {
-          const res = await orderApi.getById(orderId);
-          if (res.success) {
-            setOrder(res.data);
-          }
-        } catch (err) {
-          showToast(err.message, 'error');
-        } finally {
-          setLoading(false);
-        }
-      };
-      fetchDetail();
+      dispatch(
+        fetchOrderByIdRequest({
+          id: orderId,
+          onError: (msg) => showToast(msg, 'error'),
+        })
+      );
     } else {
-      setOrder(null);
+      dispatch(clearCurrentOrder());
     }
-  }, [isOpen, orderId]);
+  }, [dispatch, isOpen, orderId]);
 
   const formatCurrency = (val) => {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
   };
+
+  const orderMeta = getOrderStatusMeta(order?.status);
+  const payMeta = getPaymentStatusMeta(order?.payment_status || 'PENDING');
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Chi tiết đơn hàng #${orderId}`} maxWidth={650}>
@@ -64,8 +65,8 @@ export default function OrderDetailModal({ isOpen, onClose, orderId }) {
             </div>
             <div>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 2 }}>Trạng thái đơn:</p>
-              <span className={`badge ${order.status === 'COMPLETED' ? 'badge-success' : 'badge-danger'}`}>
-                {order.status}
+              <span className={`badge ${orderMeta.badge}`}>
+                {orderMeta.label}
               </span>
             </div>
             <div>
@@ -87,9 +88,9 @@ export default function OrderDetailModal({ isOpen, onClose, orderId }) {
               </p>
             </div>
             <div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 2 }}>Hình thức thanh toán:</p>
-              <span className="badge badge-info">
-                {order.payment_method || 'CASH'} - {order.payment_status || 'PAID'}
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 2 }}>Thanh toán:</p>
+              <span className={`badge ${payMeta.badge}`}>
+                {getPaymentMethodLabel(order.payment_method)} • {payMeta.label}
               </span>
             </div>
           </div>
@@ -146,8 +147,12 @@ export default function OrderDetailModal({ isOpen, onClose, orderId }) {
             </span>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
-            <button onClick={onClose} className="btn btn-secondary">
+          <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
+            <button onClick={() => window.print()} className="btn btn-secondary">
+              <Printer size={16} />
+              <span>In hóa đơn</span>
+            </button>
+            <button onClick={onClose} className="btn btn-primary">
               Đóng cửa sổ
             </button>
           </div>
@@ -156,4 +161,3 @@ export default function OrderDetailModal({ isOpen, onClose, orderId }) {
     </Modal>
   );
 }
-

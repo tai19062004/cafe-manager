@@ -1,6 +1,7 @@
 import db from '../config/database.js';
 import response from '../utils/response.js';
 import oracledb from 'oracledb';
+import { ROLES } from '../utils/roles.js';
 
 // GET /api/tables - Lấy danh sách bàn café
 export const getAllTables = async (req, res, next) => {
@@ -121,11 +122,35 @@ export const createTable = async (req, res, next) => {
   }
 };
 
-// PUT /api/tables/:id - Cập nhật bàn
+// PUT /api/tables/:id - Cập nhật bàn (CASHIER/WAITER chỉ được đổi trạng thái bàn)
 export const updateTable = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { table_name, capacity, location, status } = req.body;
+
+    const check = await db.execute(
+      `SELECT table_id, table_name, capacity, location, status FROM CAFE_TABLE WHERE table_id = :id`,
+      { id: Number(id) }
+    );
+    if (check.rows.length === 0) {
+      return response.error(res, 'Không tìm thấy bàn để cập nhật.', 404);
+    }
+    const existing = check.rows[0];
+
+    if (req.user && req.user.role !== ROLES.MANAGER) {
+      const nextStatus = status ? status.trim().toUpperCase() : existing.status;
+      if (!['AVAILABLE', 'OCCUPIED', 'MAINTENANCE'].includes(nextStatus)) {
+        return response.error(res, 'Trạng thái bàn không hợp lệ.', 400);
+      }
+      await db.execute(
+        `UPDATE CAFE_TABLE SET status = :status WHERE table_id = :id`,
+        { status: nextStatus, id: Number(id) }
+      );
+      return response.success(res, {
+        ...existing,
+        status: nextStatus
+      });
+    }
 
     if (!table_name || !table_name.trim()) {
       return response.error(res, 'Tên bàn không được để trống.', 400);
@@ -133,14 +158,6 @@ export const updateTable = async (req, res, next) => {
 
     if (capacity === undefined || capacity === null || Number(capacity) <= 0) {
       return response.error(res, 'Sức chứa của bàn phải là số nguyên lớn hơn 0.', 400);
-    }
-
-    const check = await db.execute(
-      `SELECT table_id FROM CAFE_TABLE WHERE table_id = :id`,
-      { id: Number(id) }
-    );
-    if (check.rows.length === 0) {
-      return response.error(res, 'Không tìm thấy bàn để cập nhật.', 404);
     }
 
     await db.execute(

@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import tableApi from '../api/tableApi';
+import { useDispatch, useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
+import {
+  fetchTablesRequest,
+  createTableRequest,
+  updateTableRequest,
+  deleteTableRequest,
+} from '../redux/slices/tableSlice.js';
+import { hasPermission } from '../utils/permissions.js';
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../context/ToastContext';
@@ -12,7 +20,9 @@ import {
   MapPin,
   CheckCircle,
   Clock,
-  Wrench
+  Wrench,
+  Receipt,
+  RotateCcw,
 } from 'lucide-react';
 
 const initialForm = {
@@ -23,8 +33,15 @@ const initialForm = {
 };
 
 export default function TablesPage() {
-  const [tables, setTables] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const { user } = useSelector((state) => state.auth);
+  const { tables, loading } = useSelector((state) => state.table);
+  const { showToast } = useToast();
+
+  const canCreateDelete = hasPermission(user?.role, 'CREATE_DELETE_TABLE');
+  const canUpdateStatus = hasPermission(user?.role, 'UPDATE_TABLE_STATUS');
+
   const [statusFilter, setStatusFilter] = useState('');
 
   // Modal
@@ -37,27 +54,20 @@ export default function TablesPage() {
   const [deleteId, setDeleteId] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
-  const { showToast } = useToast();
-
-  const fetchTables = async () => {
-    setLoading(true);
-    try {
-      const params = {};
-      if (statusFilter) params.status = statusFilter;
-      const res = await tableApi.getAll(params);
-      if (res.success) {
-        setTables(res.data);
-      }
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setLoading(false);
-    }
+  const fetchTables = () => {
+    const params = {};
+    if (statusFilter) params.status = statusFilter;
+    dispatch(
+      fetchTablesRequest({
+        params,
+        onError: (msg) => showToast(msg, 'error'),
+      })
+    );
   };
 
   useEffect(() => {
     fetchTables();
-  }, [statusFilter]);
+  }, [dispatch, statusFilter]);
 
   const openCreateModal = () => {
     setEditingTable(null);
@@ -76,7 +86,24 @@ export default function TablesPage() {
     setIsModalOpen(true);
   };
 
-  const handleSubmit = async (e) => {
+  const handleQuickStatusChange = (table, nextStatus) => {
+    dispatch(
+      updateTableRequest({
+        id: table.table_id,
+        data: { ...table, status: nextStatus },
+        onSuccess: () => {
+          showToast(
+            `${table.table_name} đã chuyển sang trạng thái ${
+              nextStatus === 'AVAILABLE' ? 'Bàn trống' : 'Đang có khách'
+            }.`
+          );
+        },
+        onError: (msg) => showToast(msg, 'error'),
+      })
+    );
+  };
+
+  const handleSubmit = (e) => {
     e.preventDefault();
 
     if (!formData.table_name.trim()) {
@@ -89,36 +116,57 @@ export default function TablesPage() {
     }
 
     setFormLoading(true);
-    try {
-      if (editingTable) {
-        await tableApi.update(editingTable.table_id, formData);
-        showToast('Cập nhật bàn thành công!');
-      } else {
-        await tableApi.create(formData);
-        showToast('Thêm bàn mới thành công!');
-      }
-      setIsModalOpen(false);
-      fetchTables();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setFormLoading(false);
+    if (editingTable) {
+      dispatch(
+        updateTableRequest({
+          id: editingTable.table_id,
+          data: formData,
+          onSuccess: () => {
+            setFormLoading(false);
+            setIsModalOpen(false);
+            showToast('Cập nhật bàn thành công!');
+          },
+          onError: (msg) => {
+            setFormLoading(false);
+            showToast(msg, 'error');
+          },
+        })
+      );
+    } else {
+      dispatch(
+        createTableRequest({
+          data: formData,
+          onSuccess: () => {
+            setFormLoading(false);
+            setIsModalOpen(false);
+            showToast('Thêm bàn mới thành công!');
+          },
+          onError: (msg) => {
+            setFormLoading(false);
+            showToast(msg, 'error');
+          },
+        })
+      );
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!deleteId) return;
     setDeleteLoading(true);
-    try {
-      await tableApi.delete(deleteId);
-      showToast('Đã xóa bàn.');
-      setDeleteId(null);
-      fetchTables();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setDeleteLoading(false);
-    }
+    dispatch(
+      deleteTableRequest({
+        id: deleteId,
+        onSuccess: () => {
+          setDeleteLoading(false);
+          setDeleteId(null);
+          showToast('Đã xóa bàn.');
+        },
+        onError: (msg) => {
+          setDeleteLoading(false);
+          showToast(msg, 'error');
+        },
+      })
+    );
   };
 
   const getStatusBadge = (status) => {
@@ -151,12 +199,14 @@ export default function TablesPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Sơ đồ & Danh sách Bàn Café</h1>
-          <p className="page-subtitle">Quản lý trạng thái bàn (Trống / Đang phục vụ / Bảo trì) trong quán</p>
+          <p className="page-subtitle">Theo dõi trạng thái bàn trống, xem đơn tại bàn và giải phóng bàn</p>
         </div>
-        <button onClick={openCreateModal} className="btn btn-primary">
-          <Plus size={18} />
-          <span>Thêm bàn mới</span>
-        </button>
+        {canCreateDelete && (
+          <button onClick={openCreateModal} className="btn btn-primary">
+            <Plus size={18} />
+            <span>Thêm bàn mới</span>
+          </button>
+        )}
       </div>
 
       {/* Filter Tabs */}
@@ -171,27 +221,27 @@ export default function TablesPage() {
           onClick={() => setStatusFilter('AVAILABLE')}
           className={`btn ${statusFilter === 'AVAILABLE' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
         >
-          Bàn trống (AVAILABLE)
+          Bàn trống
         </button>
         <button
           onClick={() => setStatusFilter('OCCUPIED')}
           className={`btn ${statusFilter === 'OCCUPIED' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
         >
-          Đang phục vụ (OCCUPIED)
+          Đang phục vụ
         </button>
         <button
           onClick={() => setStatusFilter('MAINTENANCE')}
           className={`btn ${statusFilter === 'MAINTENANCE' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
         >
-          Bảo trì (MAINTENANCE)
+          Đang bảo trì
         </button>
       </div>
 
       {/* Table Cards Visual Floor Plan */}
-      {loading ? (
+      {loading && tables.length === 0 ? (
         <div className="state-container">
           <div className="spinner" />
-          <p>Đang tải sơ đồ bàn...</p>
+          <p>Đang tải sơ đồ bàn qua Redux Saga...</p>
         </div>
       ) : tables.length === 0 ? (
         <div className="state-container" style={{ background: '#fff', borderRadius: 12, border: '1px solid var(--border)' }}>
@@ -201,7 +251,7 @@ export default function TablesPage() {
       ) : (
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(275px, 1fr))',
           gap: 16
         }}>
           {tables.map((t) => (
@@ -220,7 +270,6 @@ export default function TablesPage() {
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 gap: 14,
-                transition: 'transform 0.15s ease'
               }}
             >
               <div>
@@ -248,25 +297,57 @@ export default function TablesPage() {
 
               <div style={{
                 display: 'flex',
-                justifyContent: 'flex-end',
-                gap: 8,
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 6,
                 borderTop: '1px solid var(--border)',
                 paddingTop: 12
               }}>
-                <button
-                  onClick={() => openEditModal(t)}
-                  className="btn btn-secondary btn-sm"
-                  style={{ display: 'flex', alignItems: 'center', gap: 4 }}
-                >
-                  <Edit2 size={13} /> Sửa
-                </button>
-                <button
-                  onClick={() => setDeleteId(t.table_id)}
-                  className="btn btn-secondary btn-sm"
-                  style={{ color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: 4 }}
-                >
-                  <Trash2 size={13} /> Xóa
-                </button>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {t.status === 'OCCUPIED' && (
+                    <>
+                      <button
+                        onClick={() => navigate(`/orders?table_id=${t.table_id}`)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ color: 'var(--primary)' }}
+                        title="Xem đơn hàng của bàn này"
+                      >
+                        <Receipt size={13} /> Đơn bàn
+                      </button>
+                      {canUpdateStatus && (
+                        <button
+                          onClick={() => handleQuickStatusChange(t, 'AVAILABLE')}
+                          className="btn btn-secondary btn-sm"
+                          style={{ color: '#16a34a' }}
+                          title="Giải phóng bàn thành Bàn trống"
+                        >
+                          <RotateCcw size={13} /> Trả bàn
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {canCreateDelete && (
+                    <>
+                      <button
+                        onClick={() => openEditModal(t)}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        <Edit2 size={13} /> Sửa
+                      </button>
+                      <button
+                        onClick={() => setDeleteId(t.table_id)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ color: 'var(--danger)' }}
+                      >
+                        <Trash2 size={13} /> Xóa
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -313,9 +394,9 @@ export default function TablesPage() {
                 value={formData.status}
                 onChange={(e) => setFormData({ ...formData, status: e.target.value })}
               >
-                <option value="AVAILABLE">AVAILABLE (Bàn trống)</option>
-                <option value="OCCUPIED">OCCUPIED (Đang có khách)</option>
-                <option value="MAINTENANCE">MAINTENANCE (Bảo trì)</option>
+                <option value="AVAILABLE">Bàn trống</option>
+                <option value="OCCUPIED">Đang có khách</option>
+                <option value="MAINTENANCE">Đang bảo trì</option>
               </select>
             </div>
           </div>
@@ -363,4 +444,3 @@ export default function TablesPage() {
     </div>
   );
 }
-

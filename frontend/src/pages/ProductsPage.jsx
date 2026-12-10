@@ -1,6 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import productApi from '../api/productApi';
-import categoryApi from '../api/categoryApi';
+import { useDispatch, useSelector } from 'react-redux';
+import {
+  fetchProductsRequest,
+  createProductRequest,
+  updateProductRequest,
+  deleteProductRequest,
+} from '../redux/slices/productSlice.js';
+import { fetchCategoriesRequest } from '../redux/slices/categorySlice.js';
+import { hasPermission } from '../utils/permissions.js';
+import { getProductStatusMeta } from '../utils/labels.js';
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../context/ToastContext';
@@ -11,7 +19,7 @@ import {
   Trash2,
   Coffee,
   Filter,
-  CheckCircle2
+  Power,
 } from 'lucide-react';
 
 const initialForm = {
@@ -24,9 +32,15 @@ const initialForm = {
 };
 
 export default function ProductsPage() {
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const dispatch = useDispatch();
+  const { user } = useSelector((state) => state.auth);
+  const { products, loading } = useSelector((state) => state.product);
+  const { categories } = useSelector((state) => state.category);
+  const { showToast } = useToast();
+
+  const canManage = hasPermission(user?.role, 'MANAGE_PRODUCTS');
+  const canToggleStatus = hasPermission(user?.role, 'TOGGLE_PRODUCT_STATUS');
+
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
 
@@ -40,42 +54,26 @@ export default function ProductsPage() {
   const [deleteId, setDeleteId] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
-  const { showToast } = useToast();
+  const fetchProducts = () => {
+    const params = {};
+    if (search.trim()) params.search = search.trim();
+    if (selectedCategory) params.category_id = selectedCategory;
 
-  const fetchCategories = async () => {
-    try {
-      const res = await categoryApi.getAll();
-      if (res.success) setCategories(res.data);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const fetchProducts = async () => {
-    setLoading(true);
-    try {
-      const params = {};
-      if (search.trim()) params.search = search.trim();
-      if (selectedCategory) params.category_id = selectedCategory;
-
-      const res = await productApi.getAll(params);
-      if (res.success) {
-        setProducts(res.data);
-      }
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setLoading(false);
-    }
+    dispatch(
+      fetchProductsRequest({
+        params,
+        onError: (msg) => showToast(msg, 'error'),
+      })
+    );
   };
 
   useEffect(() => {
-    fetchCategories();
-  }, []);
+    dispatch(fetchCategoriesRequest());
+  }, [dispatch]);
 
   useEffect(() => {
     fetchProducts();
-  }, [selectedCategory]);
+  }, [dispatch, selectedCategory]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -104,10 +102,27 @@ export default function ProductsPage() {
     setIsModalOpen(true);
   };
 
-  const handleFormSubmit = async (e) => {
+  const handleToggleAvailability = (prod) => {
+    const nextStatus = prod.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    dispatch(
+      updateProductRequest({
+        id: prod.product_id,
+        data: { ...prod, status: nextStatus },
+        onSuccess: () => {
+          showToast(
+            nextStatus === 'ACTIVE'
+              ? `Đã mở bán lại món "${prod.product_name}".`
+              : `Đã tạm ngưng món "${prod.product_name}".`
+          );
+        },
+        onError: (msg) => showToast(msg, 'error'),
+      })
+    );
+  };
+
+  const handleFormSubmit = (e) => {
     e.preventDefault();
 
-    // Frontend Validation
     if (!formData.product_name.trim()) {
       showToast('Vui lòng nhập tên món/sản phẩm.', 'error');
       return;
@@ -122,36 +137,57 @@ export default function ProductsPage() {
     }
 
     setFormLoading(true);
-    try {
-      if (editingProduct) {
-        await productApi.update(editingProduct.product_id, formData);
-        showToast('Cập nhật thông tin món thành công!');
-      } else {
-        await productApi.create(formData);
-        showToast('Thêm món mới thành công!');
-      }
-      setIsModalOpen(false);
-      fetchProducts();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setFormLoading(false);
+    if (editingProduct) {
+      dispatch(
+        updateProductRequest({
+          id: editingProduct.product_id,
+          data: formData,
+          onSuccess: () => {
+            setFormLoading(false);
+            setIsModalOpen(false);
+            showToast('Cập nhật thông tin món thành công!');
+          },
+          onError: (msg) => {
+            setFormLoading(false);
+            showToast(msg, 'error');
+          },
+        })
+      );
+    } else {
+      dispatch(
+        createProductRequest({
+          data: formData,
+          onSuccess: () => {
+            setFormLoading(false);
+            setIsModalOpen(false);
+            showToast('Thêm món mới thành công!');
+          },
+          onError: (msg) => {
+            setFormLoading(false);
+            showToast(msg, 'error');
+          },
+        })
+      );
     }
   };
 
-  const handleDeleteConfirm = async () => {
+  const handleDeleteConfirm = () => {
     if (!deleteId) return;
     setDeleteLoading(true);
-    try {
-      await productApi.delete(deleteId);
-      showToast('Đã xóa sản phẩm thành công.');
-      setDeleteId(null);
-      fetchProducts();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setDeleteLoading(false);
-    }
+    dispatch(
+      deleteProductRequest({
+        id: deleteId,
+        onSuccess: () => {
+          setDeleteLoading(false);
+          setDeleteId(null);
+          showToast('Đã xóa sản phẩm thành công.');
+        },
+        onError: (msg) => {
+          setDeleteLoading(false);
+          showToast(msg, 'error');
+        },
+      })
+    );
   };
 
   const formatCurrency = (val) => {
@@ -164,12 +200,18 @@ export default function ProductsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Quản lý Sản phẩm (Đồ uống & Món)</h1>
-          <p className="page-subtitle">Quản lý danh sách các món đồ uống, giá bán và danh mục liên kết</p>
+          <p className="page-subtitle">
+            {canManage
+              ? 'Quản lý danh sách món, giá bán và danh mục liên kết'
+              : 'Xem thực đơn và giá bán hiện hành của quán'}
+          </p>
         </div>
-        <button onClick={openCreateModal} className="btn btn-primary">
-          <Plus size={18} />
-          <span>Thêm món mới</span>
-        </button>
+        {canManage && (
+          <button onClick={openCreateModal} className="btn btn-primary">
+            <Plus size={18} />
+            <span>Thêm món mới</span>
+          </button>
+        )}
       </div>
 
       {/* Filter and Search Bar */}
@@ -207,16 +249,15 @@ export default function ProductsPage() {
       </div>
 
       {/* Products Table */}
-      {loading ? (
+      {loading && products.length === 0 ? (
         <div className="state-container">
           <div className="spinner" />
-          <p>Đang tải dữ liệu sản phẩm...</p>
+          <p>Đang tải dữ liệu sản phẩm qua Redux Saga...</p>
         </div>
       ) : products.length === 0 ? (
         <div className="state-container" style={{ background: '#fff', borderRadius: 12, border: '1px solid var(--border)' }}>
           <Coffee size={40} color="var(--text-muted)" style={{ marginBottom: 12 }} />
           <p style={{ fontWeight: 600 }}>Không tìm thấy sản phẩm nào</p>
-          <p style={{ fontSize: '0.85rem' }}>Thử thay đổi từ khóa tìm kiếm hoặc bấm "Thêm món mới"</p>
         </div>
       ) : (
         <div className="table-container">
@@ -230,7 +271,9 @@ export default function ProductsPage() {
                 <th>Đơn vị tính</th>
                 <th>Mô tả</th>
                 <th>Trạng thái</th>
-                <th style={{ textAlign: 'center', width: 100 }}>Thao tác</th>
+                {(canManage || canToggleStatus) && (
+                  <th style={{ textAlign: 'center', width: 130 }}>Thao tác</th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -255,28 +298,44 @@ export default function ProductsPage() {
                     {prod.description || '-'}
                   </td>
                   <td>
-                    <span className={`badge ${prod.status === 'ACTIVE' ? 'badge-success' : 'badge-danger'}`}>
-                      {prod.status}
+                    <span className={`badge ${getProductStatusMeta(prod.status).badge}`}>
+                      {getProductStatusMeta(prod.status).label}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                      <button
-                        onClick={() => openEditModal(prod)}
-                        className="btn-icon"
-                        title="Chỉnh sửa"
-                      >
-                        <Edit2 size={15} />
-                      </button>
-                      <button
-                        onClick={() => setDeleteId(prod.product_id)}
-                        className="btn-icon delete"
-                        title="Xóa món"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
+                  {(canManage || canToggleStatus) && (
+                    <td style={{ textAlign: 'center' }}>
+                      <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                        {canToggleStatus && (
+                          <button
+                            onClick={() => handleToggleAvailability(prod)}
+                            className="btn-icon"
+                            title={prod.status === 'ACTIVE' ? 'Tạm ngưng (Hết món)' : 'Mở bán lại'}
+                            style={{ color: prod.status === 'ACTIVE' ? '#16a34a' : '#dc2626' }}
+                          >
+                            <Power size={15} />
+                          </button>
+                        )}
+                        {canManage && (
+                          <>
+                            <button
+                              onClick={() => openEditModal(prod)}
+                              className="btn-icon"
+                              title="Chỉnh sửa"
+                            >
+                              <Edit2 size={15} />
+                            </button>
+                            <button
+                              onClick={() => setDeleteId(prod.product_id)}
+                              className="btn-icon delete"
+                              title="Xóa món"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -356,8 +415,8 @@ export default function ProductsPage() {
                 value={formData.status}
                 onChange={(e) => setFormData({ ...formData, status: e.target.value })}
               >
-                <option value="ACTIVE">ACTIVE (Đang bán)</option>
-                <option value="INACTIVE">INACTIVE (Tạm ngưng)</option>
+                <option value="ACTIVE">Đang bán</option>
+                <option value="INACTIVE">Tạm ngưng</option>
               </select>
             </div>
           </div>
@@ -404,4 +463,3 @@ export default function ProductsPage() {
     </div>
   );
 }
-

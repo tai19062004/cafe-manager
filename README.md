@@ -202,3 +202,39 @@ Backend sẽ tự động:
 3. Ghi đồng thời vào `ORDERS`, `ORDER_DETAIL`, `PAYMENT`.
 4. Đổi trạng thái bàn thành `OCCUPIED`.
 5. COMMIT (hoặc ROLLBACK nếu lỗi).
+
+---
+
+## 7. Cài đặt và Khởi chạy Frontend (ReactJS + Redux Toolkit + Redux Saga)
+
+### Kiến trúc Frontend:
+- **Redux Slices**: Quản lý state cho từng module (`auth`, `dashboard`, `category`, `product`, `customer`, `employee`, `table`, `order`, `payment`).
+- **Redux Saga**: Xử lý bất đồng bộ (side effects) khi gọi API thông qua Axios Client, tự động đính kèm JWT token và dispatch action success/failure.
+- **UI Components**: Sử dụng `useSelector` để lấy dữ liệu từ Redux Store, `useDispatch` để phát action và `ProtectedRoute` để phân quyền hiển thị.
+
+### Cài đặt packages & Chạy:
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Truy cập: `http://localhost:5173`
+
+---
+
+## 8. Đăng nhập & Phân quyền (Authentication & RBAC)
+
+Hệ thống giữ nguyên **100% cấu trúc 8 bảng Oracle ban đầu**, sử dụng trực tiếp dữ liệu từ bảng `EMPLOYEE` và `CUSTOMER` kết hợp JWT HS256 (`Authorization: Bearer <token>`):
+
+| Vai trò | Nguồn ánh xạ trong Oracle | Quyền hạn & Giao diện được thấy |
+|---|---|---|
+| **Quản lý (`MANAGER`)** | `EMPLOYEE.position = 'Quản lý'` | Toàn quyền Dashboard doanh thu, Sản phẩm, Danh mục, Khách hàng, Nhân viên (kèm lương), Bàn, Đơn hàng, Quầy pha chế, Thanh toán. |
+| **Thu ngân (`CASHIER`)** | `EMPLOYEE.position = 'Thu ngân'` | Dashboard, Bàn café, Đơn hàng (tạo, thu tiền/hoàn tất, hủy), Thanh toán, xem Menu/Danh mục, quản lý Khách hàng (không xóa). |
+| **Phục vụ (`WAITER`)** | `EMPLOYEE.position = 'Nhân viên phục vụ'` | Thực đơn & Đặt món, Bàn café (xem & đổi trạng thái), Đơn hàng (tạo & theo dõi), Khách hàng (xem & thêm/sửa). |
+| **Pha chế (`BARISTA`)** | `EMPLOYEE.position = 'Pha chế'` | Quầy pha chế (`/barista` nhận đơn `PENDING` → `PREPARING` → `READY`), Sản phẩm (bật/tắt trạng thái còn món). |
+| **Khách hàng (`CUSTOMER`)** | Bảng `CUSTOMER` (hoặc đăng ký mới) | Thực đơn & Đặt món (`/menu`), Đơn hàng của tôi (`/my-orders` — chỉ xem đơn của chính mình). |
+
+> Mật khẩu mặc định cho các tài khoản mẫu trong `backend/seed.sql` là `123456` (có thể đổi sau khi đăng nhập).
+
+
